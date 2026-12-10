@@ -1,0 +1,8 @@
+Flask
+flask-cors
+flasgger
+joblib
+numpy
+pandas
+scikit-learn
+pytest
