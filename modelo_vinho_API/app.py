@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 import joblib
 from flask import Flask, request, jsonify
@@ -15,13 +16,28 @@ app.config['SWAGGER'] = {
 }
 swagger = Swagger(app)
 
-# Carregamento embarcado do modelo e do scaler treinados
-# (Certifique-se de salvar o scaler junto ou embutido no pipeline no Colab)
-modelo = joblib.load('modelo_vinho.pkl')
+# Carregamento embarcado do pipeline treinado (scaler + modelo)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CAMINHO_MODELO = os.path.join(BASE_DIR, 'modelo_vinho.pkl')
+modelo = joblib.load(CAMINHO_MODELO)
+
+CAMPOS_JSON = [
+    'fixed_acidity', 'volatile_acidity', 'citric_acid', 'residual_sugar',
+    'chlorides', 'free_sulfur_dioxide', 'total_sulfur_dioxide', 'density',
+    'pH', 'sulphates', 'alcohol'
+]
+
+COLUNAS_MODELO = [
+    'fixed acidity', 'volatile acidity', 'citric acid', 'residual sugar',
+    'chlorides', 'free sulfur dioxide', 'total sulfur dioxide', 'density',
+    'pH', 'sulphates', 'alcohol'
+]
+
 
 @app.route('/')
 def home():
     return jsonify({"mensagem": "API do MVP de Machine Learning rodando com Flask e Flasgger!"})
+
 
 @app.route('/predict', methods=['POST'])
 def predict():
@@ -37,6 +53,18 @@ def predict():
         description: JSON contendo as 11 características físico-químicas do vinho
         schema:
           type: object
+          required:
+            - fixed_acidity
+            - volatile_acidity
+            - citric_acid
+            - residual_sugar
+            - chlorides
+            - free_sulfur_dioxide
+            - total_sulfur_dioxide
+            - density
+            - pH
+            - sulphates
+            - alcohol
           properties:
             fixed_acidity:
               type: number
@@ -83,46 +111,40 @@ def predict():
             resultado_texto:
               type: string
               example: "Vinho de Qualidade Regular/Baixa"
+      400:
+        description: Requisição inválida ou campos faltando
     """
     try:
-        dados = request.get_json()
-        
-        # Criação do DataFrame na mesma ordem esperada pelo modelo
-        features = [
-            dados['fixed_acidity'],
-            dados['volatile_acidity'],
-            dados['citric_acid'],
-            dados['residual_sugar'],
-            dados['chlorides'],
-            dados['free_sulfur_dioxide'],
-            dados['total_sulfur_dioxide'],
-            dados['density'],
-            dados['pH'],
-            dados['sulphates'],
-            dados['alcohol']
-        ]
-        
-        colunas = [
-            'fixed acidity', 'volatile acidity', 'citric acid', 'residual sugar',
-            'chlorides', 'free sulfur dioxide', 'total sulfur dioxide', 'density',
-            'pH', 'sulphates', 'alcohol'
-        ]
-        
-        df_entrada = pd.DataFrame([features], columns=colunas)
-        
-        # Executa a predição usando o modelo carregado
+        dados = request.get_json(silent=True)
+        if not isinstance(dados, dict):
+            return jsonify({"erro": "Corpo da requisição deve ser um JSON válido."}), 400
+
+        faltando = [campo for campo in CAMPOS_JSON if campo not in dados]
+        if faltando:
+            return jsonify({"erro": f"Campos obrigatórios ausentes: {', '.join(faltando)}"}), 400
+
+        features = [float(dados[campo]) for campo in CAMPOS_JSON]
+        df_entrada = pd.DataFrame([features], columns=COLUNAS_MODELO)
+
         pred = modelo.predict(df_entrada)
         resultado_int = int(pred[0])
-        
-        texto = "Vinho de Boa Qualidade 🍷✨" if resultado_int == 1 else "Vinho de Qualidade Regular/Baixa 📉"
-        
+
+        texto = (
+            "Vinho de Boa Qualidade 🍷✨"
+            if resultado_int == 1
+            else "Vinho de Qualidade Regular/Baixa 📉"
+        )
+
         return jsonify({
             "predicao": resultado_int,
             "resultado_texto": texto
-        })
-        
+        }), 200
+
+    except (ValueError, TypeError) as e:
+        return jsonify({"erro": f"Valor numérico inválido nos campos enviados: {str(e)}"}), 400
     except Exception as e:
         return jsonify({"erro": str(e)}), 400
+
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
